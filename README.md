@@ -37,42 +37,9 @@ npm run build
 
 The production build creates the static site in `out/`.
 
-## Deployment: Cloudflare Workers (static assets)
+## Live application
 
-FirstCommit is deployed as a static Next.js export on **Cloudflare Workers** using a manual upload. No GitHub integration, backend server, or environment variables are required.
-
-### Build locally
-
-```bash
-npm install
-npm run build
-```
-
-Next.js writes the static site to `out/`. Upload the **contents** of this folder using the Cloudflare dashboard's Workers & Pages direct-upload flow.
-
-### Live hostname
-
-The intended public hostname format is:
-
-```text
-https://firstcommit.<your-account-subdomain>.workers.dev
-```
-
-The account subdomain is deliberately not hard-coded here because it is configurable in Cloudflare and should not expose a personal name. After changing the account subdomain and renaming the Worker to `firstcommit`, use the exact hostname shown in Cloudflare's dashboard.
-
-### Set a non-personal Cloudflare hostname
-
-1. Open [Cloudflare Dashboard](https://dash.cloudflare.com/) and go to **Workers & Pages**.
-2. In the Workers & Pages overview, find **Your subdomain** / **Account details** and choose **Change**.
-3. Choose an available, neutral account subdomain (for example, `firstcommit-lab` or `firstcommit-project`) and confirm the change. This changes the `workers.dev` subdomain for the account, so other Workers in the same account are affected too. The old account-subdomain URLs stop routing.
-4. Open the FirstCommit Worker and go to **Settings → General**. Rename the Worker to `firstcommit` if it has not already been renamed.
-5. Wait for Cloudflare to activate the new route, then copy the exact URL shown in the dashboard.
-
-Cloudflare's official guide: [Configure a workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
-
-### Other static hosts
-
-Because this project uses `output: "export"` and all GitHub requests run in the browser, the `out/` folder can also be hosted on [Netlify](https://www.netlify.com/) or [GitHub Pages](https://pages.github.com/) using their static-site deployment workflows.
+[https://first-commit.lab-use.workers.dev](https://first-commit.lab-use.workers.dev/)
 
 ## GitHub API token (optional)
 
