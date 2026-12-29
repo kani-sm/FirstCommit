@@ -7,12 +7,22 @@ import {
   Sparkles, Star, Sun, Terminal, X, Zap
 } from "lucide-react";
 import {
-  fetchIssues, fetchProfileMatch, fetchRepo, hasPersonalToken, relativeTime,
-  setPersonalToken, type GitHubIssue, type RepoSummary, type UserMatch, GitHubError
+  fetchIssues, fetchProfileMatch, fetchRepo, hasPersonalToken, normalizeRepoScope,
+  relativeTime, setPersonalToken, type GitHubIssue, type RepoSummary, type UserMatch, GitHubError
 } from "@/lib/github";
 
 const LANGUAGES = ["All Languages", "Python", "JavaScript", "TypeScript", "C++", "Rust", "Go", "Java", "C#", "HTML/CSS", "Ruby"];
 const LABELS = ["good first issue", "help wanted", "beginner-friendly", "easy", "first-timers-only"];
+const POPULAR_REPOS = [
+  { label: "Kubernetes", value: "kubernetes/kubernetes" },
+  { label: "OpenVINO", value: "openvinotoolkit/openvino" },
+  { label: "scikit-learn", value: "scikit-learn/scikit-learn" },
+  { label: "LangChain", value: "langchain-ai/langchain" },
+  { label: "VS Code", value: "microsoft/vscode" },
+  { label: "Next.js", value: "vercel/next.js" },
+  { label: "CPython", value: "python/cpython" },
+  { label: "Deno", value: "denoland/deno" },
+];
 
 function classNames(...values: (string | false | undefined)[]) { return values.filter(Boolean).join(" "); }
 function languageColor(language: string | null) {
@@ -36,6 +46,8 @@ export default function FirstCommit() {
   const [selectedLabels, setSelectedLabels] = useState<string[]>(["good first issue"]);
   const [updatedDays, setUpdatedDays] = useState(30);
   const [fewComments, setFewComments] = useState(true);
+  const [repoInput, setRepoInput] = useState("");
+  const [repoScope, setRepoScope] = useState("");
   const [username, setUsername] = useState("");
   const [match, setMatch] = useState<UserMatch | null>(null);
   const [loading, setLoading] = useState(false);
@@ -74,7 +86,7 @@ export default function FirstCommit() {
   const loadIssues = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const result = await fetchIssues({ language, labels: selectedLabels, updatedDays, maxComments: fewComments });
+      const result = await fetchIssues({ language, labels: selectedLabels, updatedDays, maxComments: fewComments, repoScope });
       setIssues(result);
       const uniqueUrls = [...new Set(result.map(i => i.repository_url))].filter(url => !(url in repos));
       const fetched = await Promise.all(uniqueUrls.slice(0, 30).map(async url => [url, await fetchRepo(url)] as const));
@@ -83,9 +95,19 @@ export default function FirstCommit() {
       const err = e instanceof GitHubError ? e : new GitHubError("Could not reach GitHub. Check your connection and try again.", 0);
       setError({ message: err.status === 403 || err.status === 429 ? "GitHub API rate limit reached. Add your personal token or wait for the limit to reset." : err.message, resetAt: err.resetAt });
     } finally { setLoading(false); }
-  }, [language, selectedLabels, updatedDays, fewComments, repos]);
+  }, [language, selectedLabels, updatedDays, fewComments, repoScope, repos]);
 
-  useEffect(() => { void loadIssues(); }, [language, selectedLabels, updatedDays, fewComments]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadIssues(); }, [language, selectedLabels, updatedDays, fewComments, repoScope]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const applyRepoScope = (nextValue?: string) => {
+    const value = (nextValue ?? repoInput).trim();
+    setRepoInput(value);
+    setRepoScope(value);
+  };
+  const clearRepoScope = () => {
+    setRepoInput("");
+    setRepoScope("");
+  };
 
   const runMatch = async () => {
     if (!username.trim()) return;
@@ -127,7 +149,8 @@ export default function FirstCommit() {
     const q = searchText.toLowerCase().trim();
     return !q || issue.title.toLowerCase().includes(q) || issue.repository?.full_name.toLowerCase().includes(q) || issue.labels.some(l => l.name.toLowerCase().includes(q));
   });
-  const activeFilters = selectedLabels.length + (language !== "All Languages" ? 1 : 0) + (updatedDays !== 30 ? 1 : 0) + (fewComments ? 1 : 0);
+  const normalizedScope = normalizeRepoScope(repoScope);
+  const activeFilters = selectedLabels.length + (language !== "All Languages" ? 1 : 0) + (updatedDays !== 30 ? 1 : 0) + (fewComments ? 1 : 0) + (normalizedScope ? 1 : 0);
 
   return <main className={classNames("min-h-screen transition-colors", dark ? "bg-ink text-slate-100" : "bg-[#f5f7fc] text-slate-900")}>
     <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -199,6 +222,53 @@ export default function FirstCommit() {
             <button onClick={() => void loadIssues()} disabled={loading} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-5 text-sm font-semibold text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"><Filter size={15}/>{loading ? "Refreshing" : "Refresh feed"}</button>
           </div>
         </div>
+
+        <div className="mt-4 border-t border-white/[.07] pt-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="flex-1">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">Browse by repository or org</label>
+              <div className={classNames("flex h-10 items-center gap-2 rounded-xl border px-3", dark ? "border-white/10 bg-black/20" : "border-slate-200 bg-slate-50")}>
+                <Search size={14} className="shrink-0 text-slate-500"/>
+                <input
+                  value={repoInput}
+                  onChange={e => setRepoInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && applyRepoScope()}
+                  placeholder="owner/repo or org (e.g. kubernetes/kubernetes or openvinotoolkit)"
+                  className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-slate-500"
+                />
+                {(repoInput || repoScope) && (
+                  <button onClick={clearRepoScope} title="Clear repository filter" className="text-slate-500 hover:text-white"><X size={14}/></button>
+                )}
+                <button onClick={() => applyRepoScope()} className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold transition hover:bg-indigo-500 hover:text-white">Apply</button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 lg:max-w-[56%] lg:pt-5">
+              {POPULAR_REPOS.map(preset => {
+                const active = repoScope.trim().toLowerCase() === preset.value.toLowerCase();
+                return (
+                  <button
+                    key={preset.value}
+                    onClick={() => applyRepoScope(active ? "" : preset.value)}
+                    className={classNames(
+                      "rounded-full border px-2.5 py-1 text-[11px] transition",
+                      active
+                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
+                        : dark
+                          ? "border-white/10 bg-white/[.02] text-slate-400 hover:border-white/25 hover:text-slate-200"
+                          : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300"
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {normalizedScope.startsWith("repo:") && language !== "All Languages" && (
+            <p className="mt-2 text-[11px] text-slate-500">Language filter is automatically skipped while browsing a single repository.</p>
+          )}
+        </div>
+
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Issue labels</span>
           {(showAllLabels ? LABELS : LABELS.slice(0, 3)).map(label => <button key={label} onClick={() => toggleLabel(label)} className={classNames("rounded-full border px-3 py-1.5 text-xs transition", selectedLabels.includes(label) ? "border-indigo-400/40 bg-indigo-400/15 text-indigo-200" : dark ? "border-white/10 bg-white/[.02] text-slate-400 hover:border-white/20" : "border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300")}>{selectedLabels.includes(label) && <span className="mr-1">✓</span>}{label}</button>)}
@@ -221,7 +291,7 @@ export default function FirstCommit() {
 
     <section className="relative mx-auto max-w-[1440px] px-5 pb-20 pt-8 lg:px-8">
       <div className="mb-5 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-        <div><div className="flex items-center gap-2"><h2 className="text-xl font-bold tracking-tight">Fresh opportunities</h2><span className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[11px] text-slate-400">{visibleIssues.length}</span></div><p className="mt-1 text-xs text-slate-500">Open · unassigned · recently updated</p></div>
+        <div><div className="flex items-center gap-2"><h2 className="text-xl font-bold tracking-tight">Fresh opportunities</h2><span className="rounded-full border border-white/10 bg-white/[.04] px-2 py-0.5 text-[11px] text-slate-400">{visibleIssues.length}</span></div><p className="mt-1 text-xs text-slate-500">{normalizedScope ? `Scoped to ${normalizedScope} · ` : ""}Open · unassigned · recently updated</p></div>
         <div className={classNames("flex h-10 items-center gap-2 rounded-xl border px-3 sm:w-64", dark ? "border-white/10 bg-white/[.03]" : "border-slate-200 bg-white")}><Search size={15} className="text-slate-500"/><input value={searchText} onChange={e => setSearchText(e.target.value)} placeholder="Search issues or repos..." className="w-full bg-transparent text-xs outline-none placeholder:text-slate-500"/></div>
       </div>
 
@@ -245,7 +315,7 @@ export default function FirstCommit() {
           <div className="mt-auto pt-5"><a href={issue.html_url} target="_blank" rel="noreferrer" className="flex h-10 items-center justify-center gap-2 rounded-xl bg-indigo-500/15 text-xs font-semibold text-indigo-200 transition hover:bg-indigo-500 hover:text-white">Claim / Open on GitHub <ArrowUpRight size={14}/></a></div>
         </article>)}
       </div> : <div className={classNames("rounded-2xl border border-dashed px-6 py-16 text-center", dark ? "border-white/10 bg-white/[.02]" : "border-slate-200 bg-white")}>
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-400/10 text-indigo-300"><Search size={22}/></div><h3 className="mt-4 text-base font-semibold">No issues found for these filters</h3><p className="mx-auto mt-2 max-w-md text-sm text-slate-500">Try widening the update window, enabling more beginner labels, or choosing All Languages. GitHub search results change as maintainers update issues.</p><button onClick={() => {setLanguage("All Languages");setUpdatedDays(90);setSelectedLabels(LABELS.slice(0,2));setFewComments(false);}} className="mt-5 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400">Broaden my search</button>
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-400/10 text-indigo-300"><Search size={22}/></div><h3 className="mt-4 text-base font-semibold">No issues found for these filters</h3><p className="mx-auto mt-2 max-w-md text-sm text-slate-500">Try widening the update window, enabling more beginner labels, or choosing All Languages. GitHub search results change as maintainers update issues.</p><button onClick={() => {setLanguage("All Languages");setUpdatedDays(90);setSelectedLabels(LABELS.slice(0,2));setFewComments(false);clearRepoScope();}} className="mt-5 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400">Broaden my search</button>
       </div>}
       <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-white/[.07] pt-5 text-[11px] text-slate-500 sm:flex-row"><span>Results are live GitHub Search API data. Always read contribution guidelines before opening a PR.</span><span className="flex items-center gap-1.5"><Globe2 size={12}/> No account required · Free to use</span></div>
     </section>

@@ -112,18 +112,51 @@ export function relativeTime(date: string) {
 }
 export function repoName(repositoryUrl: string) { return repositoryUrl.replace("https://api.github.com/repos/", ""); }
 
+export function normalizeRepoScope(input?: string): string {
+  const cleaned = (input || "")
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\/(issues|pulls|tree|blob).*$/i, "")
+    .replace(/\/+$/, "");
+  if (!cleaned) return "";
+  if (cleaned.startsWith("org:")) return cleaned;
+  if (cleaned.startsWith("repo:")) return cleaned;
+  if (cleaned.includes("/")) {
+    const [owner, repo] = cleaned.split("/");
+    return owner && repo ? `repo:${owner}/${repo}` : "";
+  }
+  return `org:${cleaned}`;
+}
+
 export async function fetchIssues(options: {
-  language: string; labels: string[]; updatedDays: number; maxComments: boolean;
+  language: string;
+  labels: string[];
+  updatedDays: number;
+  maxComments: boolean;
+  repoScope?: string;
 }): Promise<GitHubIssue[]> {
-  // A comma-separated label qualifier provides OR matching in GitHub Search.
+  const scopeQuery = normalizeRepoScope(options.repoScope);
+  const isSingleRepo = scopeQuery.startsWith("repo:");
+
+  // When browsing a specific repo, only filter by label if the user explicitly selected one.
   const labelQuery = options.labels.length
     ? ` label:${options.labels.map(l => `"${l}"`).join(",")}`
-    : ` label:"good first issue"`;
-  const languageQuery = options.language === "HTML/CSS"
-    ? ` language:HTML`
-    : options.language !== "All Languages" ? ` language:"${options.language}"` : "";
+    : isSingleRepo
+      ? ""
+      : ` label:"good first issue"`;
+
+  // Skip language and date cutoff when scoped to a single repo so results aren't wiped out.
+  const languageQuery = isSingleRepo
+    ? ""
+    : options.language === "HTML/CSS"
+      ? ` language:HTML`
+      : options.language !== "All Languages" ? ` language:"${options.language}"` : "";
+
+  const dateQuery = isSingleRepo ? "" : ` updated:>=${daysAgo(options.updatedDays)}`;
   const commentsQuery = options.maxComments ? " comments:<5" : "";
-  const query = `is:issue is:open no:assignee updated:>=${daysAgo(options.updatedDays)}${commentsQuery}${labelQuery}${languageQuery}`;
+  const repoPart = scopeQuery ? ` ${scopeQuery}` : "";
+
+  const query = `is:issue is:open no:assignee${dateQuery}${repoPart}${commentsQuery}${labelQuery}${languageQuery}`;
   const cacheKey = `issues:${query}`;
   const data = await github<{ items: GitHubIssue[] }>(`/search/issues?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=50`, cacheKey);
   return data.items.filter(item => !item.pull_request && item.assignees.length === 0);
